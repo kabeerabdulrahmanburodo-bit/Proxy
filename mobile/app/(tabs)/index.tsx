@@ -196,6 +196,8 @@ export default function Feed() {
   const [commentsPost, setCommentsPost] = useState<VideoPost | null>(null);
   const [videoComments, setVideoComments] = useState<VideoComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [loadingOlderComments, setLoadingOlderComments] = useState(false);
+  const [hasMoreComments, setHasMoreComments] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
@@ -301,7 +303,10 @@ export default function Feed() {
     setCommentsLoading(true);
     try {
       const comments = await getVideoComments(post.id);
-      if (requestId === commentsRequestRef.current) setVideoComments(comments);
+      if (requestId === commentsRequestRef.current) {
+        setVideoComments(comments);
+        setHasMoreComments(comments.length === 50);
+      }
     } catch (error) {
       if (requestId === commentsRequestRef.current) {
         setCommentsError(error instanceof Error ? error.message : 'Could not load comments.');
@@ -315,8 +320,30 @@ export default function Feed() {
     commentsRequestRef.current += 1;
     setCommentsPost(null);
     setVideoComments([]);
+    setHasMoreComments(false);
     setCommentsError(null);
     setCommentDraft('');
+  }
+
+  async function loadOlderComments() {
+    if (!commentsPost || !hasMoreComments || loadingOlderComments || videoComments.length === 0) return;
+    const oldest = videoComments[0];
+    setLoadingOlderComments(true);
+    try {
+      const older = await getVideoComments(commentsPost.id, {
+        id: oldest.id,
+        created_at: oldest.created_at,
+      });
+      setVideoComments(current => {
+        const existingIds = new Set(current.map(comment => comment.id));
+        return [...older.filter(comment => !existingIds.has(comment.id)), ...current];
+      });
+      setHasMoreComments(older.length === 50);
+    } catch (error) {
+      Alert.alert('Load comments', error instanceof Error ? error.message : 'Could not load older comments.');
+    } finally {
+      setLoadingOlderComments(false);
+    }
   }
 
   async function submitComment() {
@@ -539,8 +566,22 @@ export default function Feed() {
                     <Text style={{ color: purple, fontWeight: '900' }}>TRY AGAIN</Text>
                   </Pressable>
                 </View>
-              ) : videoComments.length === 0 ? (
-                <View style={{ alignItems: 'center', paddingTop: 36 }}>
+              ) : (
+                <>
+                  {hasMoreComments ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={loadingOlderComments}
+                      onPress={() => void loadOlderComments()}
+                      style={{ alignItems: 'center', paddingVertical: 14, opacity: loadingOlderComments ? 0.55 : 1 }}
+                    >
+                      {loadingOlderComments
+                        ? <ActivityIndicator color={purple} />
+                        : <Text style={{ color: purple, fontSize: 11, fontWeight: '900' }}>LOAD OLDER COMMENTS</Text>}
+                    </Pressable>
+                  ) : null}
+                  {videoComments.length === 0 ? (
+                    <View style={{ alignItems: 'center', paddingTop: 36 }}>
                   <Text style={{ color: white, fontSize: 15, fontWeight: '800' }}>Start the conversation</Text>
                   <Text style={{ color: muted, marginTop: 7, textAlign: 'center' }}>Be the first to comment on this video.</Text>
                 </View>
@@ -564,6 +605,8 @@ export default function Feed() {
                   <Text style={{ color: muted, fontSize: 10, marginTop: 6 }}>{new Date(comment.created_at).toLocaleString()}</Text>
                 </View>
               ))}
+                </>
+              )}
             </ScrollView>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', padding: 14, borderTopWidth: 1, borderTopColor: '#303036', gap: 10 }}>
               <TextInput

@@ -197,16 +197,27 @@ export async function setVideoLike(videoId: string, liked: boolean): Promise<voi
 const VIDEO_COMMENT_PAGE_SIZE = 50;
 const VIDEO_COMMENT_SELECT = 'id,video_id,user_id,body,created_at,profiles(username,avatar_url)';
 
-export async function getVideoComments(videoId: string, limit = VIDEO_COMMENT_PAGE_SIZE): Promise<VideoComment[]> {
+export async function getVideoComments(
+  videoId: string,
+  before?: Pick<VideoComment, 'id' | 'created_at'>,
+  limit = VIDEO_COMMENT_PAGE_SIZE,
+): Promise<VideoComment[]> {
   if (!videoId) throw new Error('Choose a video to view comments.');
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   if (!user) throw new Error('Sign in to view comments.');
 
   const safeLimit = Math.max(1, Math.min(100, Math.floor(limit) || VIDEO_COMMENT_PAGE_SIZE));
-  const { data, error } = await supabase.from('comments')
+  let query = supabase.from('comments')
     .select(VIDEO_COMMENT_SELECT)
-    .eq('video_id', videoId)
+    .eq('video_id', videoId);
+  if (before) {
+    query = query.or(
+      'created_at.lt.' + before.created_at +
+      ',and(created_at.eq.' + before.created_at + ',id.lt.' + before.id + ')'
+    );
+  }
+  const { data, error } = await query
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(safeLimit);
