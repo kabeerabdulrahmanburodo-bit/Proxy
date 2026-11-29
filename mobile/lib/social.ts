@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 import { startMediaUpload } from './uploads';
 import type {
   ChatMessage, ConversationDetails, ConversationPresence, ConversationSummary, MessageReadReceipt,
-  BlockedUser, Snap, SnapStory, SnapStoryGroup, UserSearchResult, VideoPost, VideoReportReason, VideoVisibility,
+  BlockedUser, Snap, SnapStory, SnapStoryGroup, UserSearchResult, VideoComment, VideoPost, VideoReportReason, VideoVisibility,
 } from './types';
 
 export const MESSAGE_PAGE_SIZE = 30;
@@ -192,6 +192,58 @@ export async function setVideoLike(videoId: string, liked: boolean): Promise<voi
     .eq('video_id', videoId)
     .eq('user_id', user.id);
   if (error) throw error;
+}
+
+const VIDEO_COMMENT_PAGE_SIZE = 50;
+const VIDEO_COMMENT_SELECT = 'id,video_id,user_id,body,created_at,profiles(username,avatar_url)';
+
+export async function getVideoComments(videoId: string, limit = VIDEO_COMMENT_PAGE_SIZE): Promise<VideoComment[]> {
+  if (!videoId) throw new Error('Choose a video to view comments.');
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!user) throw new Error('Sign in to view comments.');
+
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit) || VIDEO_COMMENT_PAGE_SIZE));
+  const { data, error } = await supabase.from('comments')
+    .select(VIDEO_COMMENT_SELECT)
+    .eq('video_id', videoId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(safeLimit);
+  if (error) throw error;
+
+  return ((data ?? []) as unknown as VideoComment[])
+    .reverse()
+    .map(comment => ({ ...comment, is_mine: comment.user_id === user.id }));
+}
+
+export async function addVideoComment(videoId: string, body: string): Promise<VideoComment> {
+  const cleanBody = body.trim();
+  if (!videoId) throw new Error('Choose a video to comment on.');
+  if (!cleanBody || cleanBody.length > 1000) {
+    throw new Error('Comments must be between 1 and 1,000 characters.');
+  }
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!user) throw new Error('Sign in to comment.');
+
+  const { data, error } = await supabase.from('comments')
+    .insert({ video_id: videoId, user_id: user.id, body: cleanBody })
+    .select(VIDEO_COMMENT_SELECT)
+    .single();
+  if (error) throw error;
+  return { ...(data as unknown as VideoComment), is_mine: true };
+}
+
+export async function deleteVideoComment(commentId: string): Promise<void> {
+  if (!commentId) throw new Error('Choose a comment to delete.');
+  const { data, error } = await supabase.from('comments')
+    .delete()
+    .eq('id', commentId)
+    .select('id')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('This comment is no longer available or you cannot delete it.');
 }
 
 export async function publishVideo(

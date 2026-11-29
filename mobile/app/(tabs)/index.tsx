@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, FlatList, Modal, Pressable, RefreshControl, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useRouter } from 'expo-router';
-import { blockUser, getVideoFeed, getVideoPlaybackUrl, recordVideoView, reportVideo, setVideoLike, VIDEO_FEED_MAX_OFFSET, VIDEO_FEED_PAGE_SIZE } from '../../lib/social';
-import type { VideoPost, VideoReportReason } from '../../lib/types';
+import { addVideoComment, blockUser, deleteVideoComment, getVideoComments, getVideoFeed, getVideoPlaybackUrl, recordVideoView, reportVideo, setVideoLike, VIDEO_FEED_MAX_OFFSET, VIDEO_FEED_PAGE_SIZE } from '../../lib/social';
+import type { VideoComment, VideoPost, VideoReportReason } from '../../lib/types';
 
 const purple = '#a78bfa', white = '#fafafa', muted = '#a1a1aa';
 const CARD_HEIGHT = Dimensions.get('window').height - 142;
@@ -15,12 +15,13 @@ function formatLikeCount(value: number) {
 }
 
 function VideoCard({
-  post, active, onOptions, onLike, likeBusy,
+  post, active, onOptions, onLike, onComments, likeBusy,
 }: {
   post: VideoPost;
   active: boolean;
   onOptions: () => void;
   onLike: () => void;
+  onComments: () => void;
   likeBusy: boolean;
 }) {
   const player = useVideoPlayer(null, instance => { instance.loop = true; });
@@ -156,6 +157,15 @@ function VideoCard({
       </View>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="View video comments"
+        onPress={onComments}
+        hitSlop={10}
+        style={{ position: 'absolute', right: 14, bottom: 34, width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Text style={{ color: white, fontSize: 22 }}>💬</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel="Video safety options"
         onPress={onOptions}
         hitSlop={8}
@@ -183,6 +193,14 @@ export default function Feed() {
   const [reportBusy, setReportBusy] = useState(false);
   const [likingIds, setLikingIds] = useState<string[]>([]);
   const likingIdsRef = useRef(new Set<string>());
+  const [commentsPost, setCommentsPost] = useState<VideoPost | null>(null);
+  const [videoComments, setVideoComments] = useState<VideoComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const commentsRequestRef = useRef(0);
 
   const load = useCallback(async (refresh = false) => {
     const requestVersion = ++feedRequestVersionRef.current;
@@ -273,6 +291,77 @@ export default function Feed() {
       setLikingIds(current => current.filter(id => id !== post.id));
     }
   }, []);
+
+  async function openComments(post: VideoPost) {
+    const requestId = ++commentsRequestRef.current;
+    setCommentsPost(post);
+    setVideoComments([]);
+    setCommentDraft('');
+    setCommentsError(null);
+    setCommentsLoading(true);
+    try {
+      const comments = await getVideoComments(post.id);
+      if (requestId === commentsRequestRef.current) setVideoComments(comments);
+    } catch (error) {
+      if (requestId === commentsRequestRef.current) {
+        setCommentsError(error instanceof Error ? error.message : 'Could not load comments.');
+      }
+    } finally {
+      if (requestId === commentsRequestRef.current) setCommentsLoading(false);
+    }
+  }
+
+  function closeComments() {
+    commentsRequestRef.current += 1;
+    setCommentsPost(null);
+    setVideoComments([]);
+    setCommentsError(null);
+    setCommentDraft('');
+  }
+
+  async function submitComment() {
+    if (!commentsPost || commentBusy) return;
+    const body = commentDraft.trim();
+    if (!body) return;
+    if (body.length > 1000) {
+      Alert.alert('Comment', 'Comments must be 1,000 characters or fewer.');
+      return;
+    }
+    setCommentBusy(true);
+    try {
+      const comment = await addVideoComment(commentsPost.id, body);
+      setVideoComments(current => [...current, comment]);
+      setCommentDraft('');
+    } catch (error) {
+      Alert.alert('Post comment', error instanceof Error ? error.message : 'Could not post your comment.');
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
+  function confirmDeleteComment(comment: VideoComment) {
+    if (!comment.is_mine || deletingCommentId) return;
+    Alert.alert('Delete comment?', 'This comment will be removed from the video.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setDeletingCommentId(comment.id);
+            try {
+              await deleteVideoComment(comment.id);
+              setVideoComments(current => current.filter(item => item.id !== comment.id));
+            } catch (error) {
+              Alert.alert('Delete comment', error instanceof Error ? error.message : 'Could not delete this comment.');
+            } finally {
+              setDeletingCommentId(null);
+            }
+          })();
+        },
+      },
+    ]);
+  }
 
   function openVideoOptions(post: VideoPost) {
     Alert.alert('Video options', '@' + (post.profiles?.username ?? 'creator'), [
@@ -381,7 +470,7 @@ export default function Feed() {
               <Text style={{ color: '#181024', fontWeight: '900' }}>UPLOAD A VIDEO</Text>
             </Pressable>
           </View>}
-          renderItem={({ item }) => <VideoCard post={item} active={activeId === item.id} onOptions={() => openVideoOptions(item)} onLike={() => void toggleVideoLike(item)} likeBusy={likingIds.includes(item.id)} />}
+          renderItem={({ item }) => <VideoCard post={item} active={activeId === item.id} onOptions={() => openVideoOptions(item)} onLike={() => void toggleVideoLike(item)} onComments={() => void openComments(item)} likeBusy={likingIds.includes(item.id)} />}
         />
       }
       <Modal
@@ -415,6 +504,91 @@ export default function Feed() {
             </Pressable>
           </View>
         </View>
+      </Modal>
+      <Modal
+        transparent
+        animationType="slide"
+        visible={commentsPost !== null}
+        onRequestClose={closeComments}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.72)' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={{ height: '82%', backgroundColor: '#18181b', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderColor: '#3f3f46', overflow: 'hidden' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#303036' }}>
+              <View>
+                <Text style={{ color: white, fontSize: 17, fontWeight: '900' }}>Comments</Text>
+                <Text style={{ color: muted, fontSize: 11, marginTop: 3 }}>@{commentsPost?.profiles?.username ?? 'creator'} · latest 50</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close comments" onPress={closeComments} hitSlop={12} style={{ padding: 8 }}>
+                <Text style={{ color: muted, fontSize: 22, fontWeight: '800' }}>×</Text>
+              </Pressable>
+            </View>
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ padding: 18, flexGrow: 1 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {commentsLoading ? (
+                <ActivityIndicator color={purple} style={{ marginTop: 28 }} />
+              ) : commentsError ? (
+                <View style={{ alignItems: 'center', paddingTop: 28 }}>
+                  <Text style={{ color: muted, textAlign: 'center', lineHeight: 20 }}>{commentsError}</Text>
+                  <Pressable onPress={() => { if (commentsPost) void openComments(commentsPost); }} style={{ padding: 14 }}>
+                    <Text style={{ color: purple, fontWeight: '900' }}>TRY AGAIN</Text>
+                  </Pressable>
+                </View>
+              ) : videoComments.length === 0 ? (
+                <View style={{ alignItems: 'center', paddingTop: 36 }}>
+                  <Text style={{ color: white, fontSize: 15, fontWeight: '800' }}>Start the conversation</Text>
+                  <Text style={{ color: muted, marginTop: 7, textAlign: 'center' }}>Be the first to comment on this video.</Text>
+                </View>
+              ) : videoComments.map(comment => (
+                <View key={comment.id} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#303036' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={{ color: purple, fontSize: 12, fontWeight: '900' }}>@{comment.profiles?.username ?? 'proxy user'}</Text>
+                    {comment.is_mine ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Delete your comment"
+                        disabled={deletingCommentId === comment.id}
+                        onPress={() => confirmDeleteComment(comment)}
+                        hitSlop={8}
+                      >
+                        <Text style={{ color: '#fca5a5', fontSize: 10, fontWeight: '900' }}>{deletingCommentId === comment.id ? 'DELETING…' : 'DELETE'}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <Text style={{ color: white, fontSize: 13, lineHeight: 20, marginTop: 6 }}>{comment.body}</Text>
+                  <Text style={{ color: muted, fontSize: 10, marginTop: 6 }}>{new Date(comment.created_at).toLocaleString()}</Text>
+                </View>
+              ))}
+            </ScrollView>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', padding: 14, borderTopWidth: 1, borderTopColor: '#303036', gap: 10 }}>
+              <TextInput
+                value={commentDraft}
+                onChangeText={setCommentDraft}
+                editable={!commentBusy}
+                maxLength={1000}
+                multiline
+                placeholder="Write a comment…"
+                placeholderTextColor="#71717a"
+                accessibilityLabel="Write a comment"
+                style={{ flex: 1, maxHeight: 100, minHeight: 42, color: white, backgroundColor: '#27272a', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, fontSize: 13, textAlignVertical: 'top' }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Post comment"
+                disabled={commentBusy || !commentDraft.trim() || !commentsPost}
+                onPress={() => void submitComment()}
+                style={{ backgroundColor: purple, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 13, opacity: commentBusy || !commentDraft.trim() ? 0.5 : 1 }}
+              >
+                <Text style={{ color: '#181024', fontSize: 11, fontWeight: '900' }}>{commentBusy ? '…' : 'POST'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

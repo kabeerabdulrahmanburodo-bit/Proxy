@@ -9,6 +9,11 @@ export type VideoPost = {
   thumbnail_url: string | null; created_at: string; likes_count?: number; viewer_liked?: boolean;
   profiles?: Pick<Profile, 'username' | 'avatar_url'>;
 };
+export type VideoComment = {
+  id: string; video_id: string; user_id: string; body: string; created_at: string;
+  profiles?: Pick<Profile, 'username' | 'avatar_url'>;
+  is_mine?: boolean;
+};
 export type ChatMessage = {
   id: string; conversation_id: string; sender_id: string; body: string;
   media_url: string | null; media_type: 'image' | 'video' | null;
