@@ -252,6 +252,19 @@ export default function Feed() {
       error => {
         if (active) console.warn('Live video comments are unavailable:', error.message);
       },
+      () => {
+        // Refresh after the channel is subscribed so inserts between the initial
+        // query and Realtime connection are not missed. Reconnects refresh too.
+        void getVideoComments(videoId)
+          .then(comments => {
+            if (!active) return;
+            setVideoComments(current => mergeVideoComments(current, comments));
+            setHasMoreComments(comments.length === 50);
+          })
+          .catch(error => {
+            if (active) console.warn('Could not refresh live video comments:', error);
+          });
+      },
     );
     return () => {
       active = false;

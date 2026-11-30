@@ -247,6 +247,7 @@ export function subscribeToVideoComments(
   videoId: string,
   onInsert: (comment: VideoComment) => void,
   onError?: (error: Error) => void,
+  onSubscribed?: () => void,
 ): () => void {
   if (!videoId) throw new Error('Choose a video before subscribing to comments.');
 
@@ -271,7 +272,9 @@ export function subscribeToVideoComments(
       },
     )
     .subscribe(status => {
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      if (status === 'SUBSCRIBED') {
+        onSubscribed?.();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         onError?.(new Error('Live comments are temporarily unavailable.'));
       }
     });
