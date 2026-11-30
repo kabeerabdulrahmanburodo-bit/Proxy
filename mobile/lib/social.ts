@@ -228,6 +228,57 @@ export async function getVideoComments(
     .map(comment => ({ ...comment, is_mine: comment.user_id === user.id }));
 }
 
+export async function getVideoCommentById(commentId: string): Promise<VideoComment | null> {
+  if (!commentId) return null;
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!user) return null;
+
+  const { data, error } = await supabase.from('comments')
+    .select(VIDEO_COMMENT_SELECT)
+    .eq('id', commentId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return { ...(data as unknown as VideoComment), is_mine: data.user_id === user.id };
+}
+
+export function subscribeToVideoComments(
+  videoId: string,
+  onInsert: (comment: VideoComment) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  if (!videoId) throw new Error('Choose a video before subscribing to comments.');
+
+  const channel = supabase
+    .channel('video-comments:' + videoId + ':' + Math.random().toString(36).slice(2, 8))
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'comments',
+        filter: 'video_id=eq.' + videoId,
+      },
+      payload => {
+        const commentId = (payload.new as { id?: unknown }).id;
+        if (typeof commentId !== 'string') return;
+        void getVideoCommentById(commentId)
+          .then(comment => { if (comment) onInsert(comment); })
+          .catch(error => onError?.(
+            error instanceof Error ? error : new Error('Could not load a new comment.'),
+          ));
+      },
+    )
+    .subscribe(status => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        onError?.(new Error('Live comments are temporarily unavailable.'));
+      }
+    });
+
+  return () => { void supabase.removeChannel(channel); };
+}
+
 export async function addVideoComment(videoId: string, body: string): Promise<VideoComment> {
   const cleanBody = body.trim();
   if (!videoId) throw new Error('Choose a video to comment on.');

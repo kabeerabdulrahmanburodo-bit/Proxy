@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useRouter } from 'expo-router';
-import { addVideoComment, blockUser, deleteVideoComment, getVideoComments, getVideoFeed, getVideoPlaybackUrl, recordVideoView, reportVideo, setVideoLike, VIDEO_FEED_MAX_OFFSET, VIDEO_FEED_PAGE_SIZE } from '../../lib/social';
+import { addVideoComment, blockUser, deleteVideoComment, getVideoComments, getVideoFeed, getVideoPlaybackUrl, recordVideoView, reportVideo, setVideoLike, subscribeToVideoComments, VIDEO_FEED_MAX_OFFSET, VIDEO_FEED_PAGE_SIZE } from '../../lib/social';
 import type { VideoComment, VideoPost, VideoReportReason } from '../../lib/types';
 
 const purple = '#a78bfa', white = '#fafafa', muted = '#a1a1aa';
@@ -12,6 +12,14 @@ function formatLikeCount(value: number) {
   if (value < 1000) return String(value);
   if (value < 1_000_000) return (value / 1000).toFixed(value < 10_000 ? 1 : 0) + 'K';
   return (value / 1_000_000).toFixed(value < 10_000_000 ? 1 : 0) + 'M';
+}
+
+function mergeVideoComments(...groups: VideoComment[][]): VideoComment[] {
+  const byId = new Map<string, VideoComment>();
+  groups.flat().forEach(comment => byId.set(comment.id, comment));
+  return [...byId.values()].sort((a, b) =>
+    a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
+  );
 }
 
 function VideoCard({
@@ -231,6 +239,26 @@ export default function Feed() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    const videoId = commentsPost?.id;
+    if (!videoId) return;
+    let active = true;
+    const unsubscribe = subscribeToVideoComments(
+      videoId,
+      comment => {
+        if (!active) return;
+        setVideoComments(current => mergeVideoComments(current, [comment]));
+      },
+      error => {
+        if (active) console.warn('Live video comments are unavailable:', error.message);
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [commentsPost?.id]);
+
   const loadMore = useCallback(async () => {
     if (busy || refreshing || !hasMore || loadingMoreRef.current) return;
     const offset = feedOffsetRef.current;
@@ -304,7 +332,7 @@ export default function Feed() {
     try {
       const comments = await getVideoComments(post.id);
       if (requestId === commentsRequestRef.current) {
-        setVideoComments(comments);
+        setVideoComments(current => mergeVideoComments(current, comments));
         setHasMoreComments(comments.length === 50);
       }
     } catch (error) {
@@ -334,10 +362,7 @@ export default function Feed() {
         id: oldest.id,
         created_at: oldest.created_at,
       });
-      setVideoComments(current => {
-        const existingIds = new Set(current.map(comment => comment.id));
-        return [...older.filter(comment => !existingIds.has(comment.id)), ...current];
-      });
+      setVideoComments(current => mergeVideoComments(older, current));
       setHasMoreComments(older.length === 50);
     } catch (error) {
       Alert.alert('Load comments', error instanceof Error ? error.message : 'Could not load older comments.');
@@ -357,7 +382,7 @@ export default function Feed() {
     setCommentBusy(true);
     try {
       const comment = await addVideoComment(commentsPost.id, body);
-      setVideoComments(current => [...current, comment]);
+      setVideoComments(current => mergeVideoComments(current, [comment]));
       setCommentDraft('');
     } catch (error) {
       Alert.alert('Post comment', error instanceof Error ? error.message : 'Could not post your comment.');
@@ -546,7 +571,7 @@ export default function Feed() {
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#303036' }}>
               <View>
                 <Text style={{ color: white, fontSize: 17, fontWeight: '900' }}>Comments</Text>
-                <Text style={{ color: muted, fontSize: 11, marginTop: 3 }}>@{commentsPost?.profiles?.username ?? 'creator'} · latest 50</Text>
+                <Text style={{ color: muted, fontSize: 11, marginTop: 3 }}>@{commentsPost?.profiles?.username ?? 'creator'} · live updates</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close comments" onPress={closeComments} hitSlop={12} style={{ padding: 8 }}>
                 <Text style={{ color: muted, fontSize: 22, fontWeight: '800' }}>×</Text>

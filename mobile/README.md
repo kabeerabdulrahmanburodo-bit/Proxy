@@ -16,7 +16,7 @@ cp .env.example .env
 npx expo start
 ~~~
 
-In Supabase SQL Editor, run migrations 0001 through 0019 in filename order. Before applying migration 0012, deploy the Snap cleanup Edge Function and configure its Vault secrets as described below. Apply migration 0013 after 0012, then migrations 0014, 0015, 0016 and 0017. Apply migration 0018 only after the push-receipt secret and its Edge Function are configured as described below; apply migration 0019 after 0018. In Authentication settings, configure email confirmation and password policies. Never put a Supabase service-role key in the mobile app; only the anon/publishable key belongs in EXPO_PUBLIC variables. RLS is the security boundary.
+In Supabase SQL Editor, run migrations 0001 through 0020 in filename order. Before applying migration 0012, deploy the Snap cleanup Edge Function and configure its Vault secrets as described below. Apply migration 0013 after 0012, then migrations 0014, 0015, 0016 and 0017. Apply migration 0018 only after the push-receipt secret and its Edge Function are configured as described below; apply migration 0019 after 0018, then apply migration 0020 to enable RLS-scoped live video comments. In Authentication settings, configure email confirmation and password policies. Never put a Supabase service-role key in the mobile app; only the anon/publishable key belongs in EXPO_PUBLIC variables. RLS is the security boundary.
 
 ## Current implementation
 - Expo Router mobile shell with Discover, Chats, Snaps and Profile tabs
@@ -32,6 +32,7 @@ In Supabase SQL Editor, run migrations 0001 through 0019 in filename order. Befo
 - Per-recipient read receipts for direct and group chats, including realtime Seen indicators
 - Share images and short videos in direct or group chats; media appears inline in the conversation and uses the same resumable TUS upload queue
 - Vertical, swipeable video feed using expo-video; only the currently visible item plays
+- Live video comments over Supabase Realtime; new comment events are re-read through the existing comments SELECT RLS policy, merged by stable comment ID and timestamp, and unsubscribed when the sheet closes
 - Video picker and publishing flow: stages the selected file locally, uploads to the private videos bucket in resumable TUS chunks, inserts the matching videos row, and cleans up the object if database finalization fails; creators can choose Public or Followers-only visibility
 - Periodic watch-time and completion signals written to video_views
 - Persistent upload queue for feed videos, chat attachments and 24-hour snaps, with progress, retry, local file staging, and resume after app restarts
