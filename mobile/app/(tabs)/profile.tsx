@@ -5,6 +5,7 @@ import {
 import { router } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { getBlockedUsers, unblockUser } from '../../lib/social';
+import { getModerationAccess } from '../../lib/moderation';
 import type { BlockedUser } from '../../lib/types';
 import {
   getNotificationPreferences, isPushEnabledOnThisDevice, registerPushNotifications,
@@ -38,6 +39,7 @@ export default function Profile() {
   const [blockedLoading, setBlockedLoading] = useState(true);
   const [blockedError, setBlockedError] = useState('');
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [canModerate, setCanModerate] = useState(false);
 
 
   useEffect(() => {
@@ -79,6 +81,18 @@ export default function Profile() {
         if (active) setBlockedError(error instanceof Error ? error.message : 'Blocked accounts are unavailable.');
       })
       .finally(() => { if (active) setBlockedLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getModerationAccess()
+      .then(allowed => { if (active) setCanModerate(allowed); })
+      .catch(error => {
+        // The moderation function may not be deployed on an older environment.
+        // Never infer moderator access from client-side profile metadata.
+        if (active) console.warn('Moderator access is unavailable:', error instanceof Error ? error.message : 'unknown error');
+      });
     return () => { active = false; };
   }, []);
 
@@ -236,9 +250,19 @@ export default function Profile() {
         })}
       </View>
 
+      {canModerate ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/moderation')}
+          style={{ backgroundColor: '#302844', padding: 16, borderRadius: 14, marginTop: 28, alignItems: 'center' }}
+        >
+          <Text style={{ color: purple, fontWeight: '900' }}>VIDEO MODERATION QUEUE</Text>
+        </Pressable>
+      ) : null}
+
       <Pressable
         onPress={() => router.push('/uploads')}
-        style={{ backgroundColor: '#302844', padding: 16, borderRadius: 14, marginTop: 28, alignItems: 'center' }}
+        style={{ backgroundColor: '#302844', padding: 16, borderRadius: 14, marginTop: canModerate ? 12 : 28, alignItems: 'center' }}
       >
         <Text style={{ color: purple, fontWeight: '900' }}>PENDING MEDIA UPLOADS</Text>
       </Pressable>

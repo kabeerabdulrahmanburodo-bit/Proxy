@@ -131,7 +131,7 @@ create trigger prevent_follow_between_blocked_users
 
 -- Reports are intentionally not readable or writable by mobile clients.
 -- The authenticated report_video RPC is the only client write path; review is
--- reserved for a future trusted moderation console/service role.
+-- restricted to the trusted moderation Edge Function and service role (migration 0021).
 create table if not exists public.video_reports (
   id uuid primary key default gen_random_uuid(),
   reporter_id uuid not null references public.profiles(id) on delete cascade,

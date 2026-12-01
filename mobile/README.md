@@ -16,7 +16,7 @@ cp .env.example .env
 npx expo start
 ~~~
 
-In Supabase SQL Editor, run migrations 0001 through 0020 in filename order. Before applying migration 0012, deploy the Snap cleanup Edge Function and configure its Vault secrets as described below. Apply migration 0013 after 0012, then migrations 0014, 0015, 0016 and 0017. Apply migration 0018 only after the push-receipt secret and its Edge Function are configured as described below; apply migration 0019 after 0018, then apply migration 0020 to enable RLS-scoped live video comments. In Authentication settings, configure email confirmation and password policies. Never put a Supabase service-role key in the mobile app; only the anon/publishable key belongs in EXPO_PUBLIC variables. RLS is the security boundary.
+In Supabase SQL Editor, run migrations 0001 through 0021 in filename order. Before applying migration 0012, deploy the Snap cleanup Edge Function and configure its Vault secrets as described below. Apply migration 0013 after 0012, then migrations 0014, 0015, 0016 and 0017. Apply migration 0018 only after the push-receipt secret and its Edge Function are configured as described below; apply migration 0019 after 0018, migration 0020 to enable RLS-scoped live video comments, and migration 0021 for the trusted moderation queue. Deploy `moderate-videos` and assign moderators through the Supabase SQL Editor before opening the moderation screen. In Authentication settings, configure email confirmation and password policies. Never put a Supabase service-role key in the mobile app; only the anon/publishable key belongs in EXPO_PUBLIC variables. RLS is the security boundary.
 
 ## Current implementation
 - Expo Router mobile shell with Discover, Chats, Snaps and Profile tabs
@@ -73,7 +73,7 @@ PostgreSQL creates in-app notification rows for new direct/group messages, follo
    ```
    Supabase supplies SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Edge Functions. Never copy either value into the app or repository.
 3. In Supabase Vault, create `proxy_push_receipt_secret` with the same value as PROXY_PUSH_RECEIPT_SECRET. Migration 0018 also reads the existing `proxy_project_url` and `proxy_publishable_key`; do not query or print decrypted Vault values.
-4. Apply migrations 0001 through 0017 in order, respecting the migration 0012 prerequisites, then apply `0018_push_receipt_tracking.sql` and `0019_video_engagement.sql`. Migration 0018 adds the private ticket table and service-role-only claim/finalize RPCs and schedules a 15-minute receipt poller when the three required Vault secrets exist. If the receipt secret was added after migration 0018 was first applied, re-run migration 0018 to install/update the cron job. Migration 0019 adds the authenticated, visibility-filtered video like aggregate used by Discover.
+4. Apply migrations 0001 through 0017 in order, respecting the migration 0012 prerequisites, then apply `0018_push_receipt_tracking.sql`, `0019_video_engagement.sql`, `0020_video_comments_realtime.sql` and `0021_video_moderation_workflow.sql`. Migration 0018 adds the private ticket table and service-role-only claim/finalize RPCs and schedules a 15-minute receipt poller when the three required Vault secrets exist. If the receipt secret was added after migration 0018 was first applied, re-run migration 0018 to install/update the cron job. Migration 0019 adds the authenticated, visibility-filtered video like aggregate used by Discover; 0020 enables RLS-scoped live comments; 0021 adds the private moderation queue and audited resolver.
 5. Deploy the push Edge Functions:
    ```bash
    supabase functions deploy send-push-notification
@@ -96,7 +96,7 @@ An Expo ticket with status `ok` means the push service accepted the message, not
 ## Video feed behavior and limits
 The publish screen defaults to Public and also supports Followers-only. The selected audience is persisted in the local resumable upload job and applied only when the matching `videos` row is finalized; older queued jobs without an audience retain their previous Public behavior. Unknown persisted audience values fail closed instead of silently widening access. Migration 0015's private Storage RLS and the personalized feed RPC enforce the same audience after publication.
 
-The feed calls the authenticated `get_personalized_video_feed` RPC (migration 0013), which ranks a bounded set of recent videos using follow affinity, likes, the viewer's accumulated watch time/completions on each video and creator, freshness, and a modest unseen-video bonus. A per-creator diversity penalty prevents one creator from filling the entire batch. The RPC returns only public videos or follower-only videos the viewer follows, and migration 0014 additionally filters creators blocked in either direction; execution is restricted to authenticated users and it does not expose raw watch-history aggregates. Migration 0015 stores owner-scoped object paths instead of public URLs and signs each video only when its card becomes active, with a five-minute URL lifetime. If migration 0013 is not yet applied, the client falls back only when the RPC is missing to the prior RLS-filtered followed-creators/recent feed. This is a starter ranking, not ML or moderation. Watch metrics are sampled while actively playing and completion comes from expo-video's `playToEnd` event; short sessions may not reach a sample but are flushed when a card loses focus. Feed video publishing uses resumable TUS chunks rather than loading the entire clip into a Blob. For production, add native OS-managed background transfer, moderation, transcoding, thumbnails and CDN delivery. Discover loads 20-video pages through the two-argument personalized feed RPC. The RPC clamps offsets to 200, grows its bounded recent candidate pool with the requested page, preserves migration 0014's mutual block filtering, and uses video IDs as deterministic tie-breakers. The original one-argument RPC remains available during rollout; the client falls back to it for the first 50 results if the new overload is not yet visible in PostgREST. Client-side deduplication prevents repeated cards if watch signals change between page requests.
+The feed calls the authenticated `get_personalized_video_feed` RPC (migration 0013), which ranks a bounded set of recent videos using follow affinity, likes, the viewer's accumulated watch time/completions on each video and creator, freshness, and a modest unseen-video bonus. A per-creator diversity penalty prevents one creator from filling the entire batch. The RPC returns only public videos or follower-only videos the viewer follows, and migration 0014 additionally filters creators blocked in either direction; execution is restricted to authenticated users and it does not expose raw watch-history aggregates. Migration 0015 stores owner-scoped object paths instead of public URLs and signs each video only when its card becomes active, with a five-minute URL lifetime. If migration 0013 is not yet applied, the client falls back only when the RPC is missing to the prior RLS-filtered followed-creators/recent feed. This is a starter ranking, not ML or moderation. Watch metrics are sampled while actively playing and completion comes from expo-video's `playToEnd` event; short sessions may not reach a sample but are flushed when a card loses focus. Feed video publishing uses resumable TUS chunks rather than loading the entire clip into a Blob. For production, add native OS-managed background transfer, transcoding, thumbnails and CDN delivery. Discover loads 20-video pages through the two-argument personalized feed RPC. The RPC clamps offsets to 200, grows its bounded recent candidate pool with the requested page, preserves migration 0014's mutual block filtering, and uses video IDs as deterministic tie-breakers. The original one-argument RPC remains available during rollout; the client falls back to it for the first 50 results if the new overload is not yet visible in PostgREST. Client-side deduplication prevents repeated cards if watch signals change between page requests.
 
 ## Automated verification
 - Video comments Realtime [PostgreSQL 16 workflow](https://github.com/kabeerabdulrahmanburodo-bit/Proxy/actions/runs/46397108274) passed the idempotent migration, publication membership, cursor index and RLS-preservation assertions.
@@ -113,7 +113,7 @@ Migration 0014 adds private video reports and viewer-scoped block controls:
 - Profile settings list the accounts the current user has blocked and allow them to be unblocked. Unblocking does not restore follows automatically.
 - Blocking does not delete existing conversations. Migration 0016 disables new direct messages, message edits and chat-attachment uploads in both directions while a block is active. Existing history and previously shared attachments remain readable; group chats remain available.
 - Migration 0015 makes the `videos` Storage bucket private. Feed cards obtain a five-minute signed URL only when they become active; Storage RLS permits the owner and eligible public/follower viewers, and rejects both directions of a block. Previously issued signed URLs remain bearer links until their five-minute expiry.
-- This repository adds report capture, not a moderator dashboard or automated takedown pipeline. A trusted operator must review pending rows in `video_reports` and apply any moderation action.
+- Migration 0021 and the `moderate-videos` Edge Function add a trusted report queue, private signed previews, moderator membership checks, audited dismiss/remove decisions and a mobile review screen. Removal changes the video audience to `private`; it does not delete the Storage object or revoke already-issued signed URLs before their five-minute expiry.
 
 Apply migration `0014_video_safety_controls.sql` after `0013_personalized_video_feed.sql`, then apply `0015_private_video_delivery.sql` to make the feed bucket private. The migration grants only the report/block RPCs to authenticated users, keeps report rows service-role-only, and does not add any service credential to the mobile app.
 
@@ -200,12 +200,35 @@ Apply `0016_blocked_direct_messaging.sql` after `0015_private_video_delivery.sql
 
 Discover loads each page's like count and the signed-in viewer's own like state in one bounded RPC call. The heart control updates optimistically and rolls back if the RLS-protected write fails. The RPC returns aggregate counts only for videos the viewer can currently access; blocked creators, private videos and follower-only videos for non-followers return no engagement row. If migration 0019 is not yet visible in PostgREST, the feed remains playable with zeroed like metadata until the migration is deployed. Direct like writes continue to use the existing `video_likes` table and its RLS policies.
 
+## Trusted video moderation (migration 0021)
+
+The `video_moderators` table is readable only by the server-side service role; mobile clients cannot assign themselves or inspect the moderator list. The `moderate-videos` Edge Function verifies the caller's bearer token with Supabase Auth, then checks active membership in that table. Its gateway JWT check is disabled only because the handler performs this verification itself. The function never trusts a user ID or role supplied by the client.
+
+The moderator queue returns pending reports without exposing reporter identities. Private Storage previews are signed for five minutes only after checking that the stored object path is inside the video's owner folder. The resolver accepts only `remove` or `dismiss`, records one immutable audit row per report, and is executable only by `service_role`. `remove` sets the video to `private`; the object is retained and the creator keeps owner access. Existing signed playback links remain usable until their expiry.
+
+### Moderation deployment and bootstrap
+1. Apply `0021_video_moderation_workflow.sql` after migrations 0001–0020.
+2. From `mobile/`, deploy the Edge Function:
+   ```bash
+   supabase functions deploy moderate-videos
+   ```
+3. In Supabase SQL Editor, assign a trusted operator by username (replace the placeholder with the exact account username):
+   ```sql
+   insert into public.video_moderators (user_id)
+   select id from public.profiles where username = '<trusted-operator-username>'
+   on conflict (user_id) do update set active = true;
+   ```
+   Confirm exactly one row was inserted or reactivated. To revoke access, set `active = false` for that user ID. Do not grant authenticated users write access to either moderation table.
+4. Sign in on the assigned account, open Profile, and use Video Moderation Queue. Test preview, dismiss and remove with non-production reports before enabling the workflow for real reports.
+
+The Edge Function uses only server-provided `SUPABASE_URL`, `SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY`) and `SUPABASE_SERVICE_ROLE_KEY`. The service-role key remains inside the Edge Function and is never added to Expo configuration or client code.
+
 ## Important production work still required
 1. Deploy and monitor the scheduled Snap cleanup and push-receipt jobs; their functions, Vault secrets and cron schedules still require project-owner setup.
 2. Add native OS-managed background transfer; the current queue resumes in the foreground after app restarts but does not run while the OS suspends the app.
-3. Add a trusted moderation console and enforcement workflow for pending video reports; keep signed playback URLs short-lived; an already issued URL remains usable until its five-minute expiry.
+3. Deploy migration 0021 and the moderation Edge Function to the target Supabase project, provision the initial trusted moderator, and verify private previews plus remove/dismiss behavior with real accounts.
 4. Implement WebRTC calling with a native WebRTC module, signaling, STUN/TURN credentials, call lifecycle, permissions, reconnect handling and abuse controls. Native WebRTC is not supported in Expo Go; use an Expo development build / EAS Build.
-5. Add broader automated integration tests, error reporting, rate limits, moderation/report flows, account deletion/export, privacy policy, terms and load/security testing.
+5. Add broader automated integration tests, error reporting, account deletion/export, privacy policy, terms and load/security testing.
 
 ## Media and privacy notes
 - Video bucket is private. Feed playback uses short-lived signed URLs minted only after Storage RLS authorizes the current viewer.
