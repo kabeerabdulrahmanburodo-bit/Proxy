@@ -144,7 +144,6 @@ do $$
 declare
   report_one uuid;
   report_two uuid;
-  stored_report_details text;
   report_index integer;
   feed_ids uuid[];
   row_count integer;
@@ -278,13 +277,6 @@ begin
     raise exception 'A repeated report must be idempotent per viewer/video';
   end if;
 
-  select details into stored_report_details
-  from public.video_reports
-  where id = report_one;
-  if stored_report_details <> 'A concise report detail' then
-    raise exception 'The private report RPC must persist the optional reporter details';
-  end if;
-
   for report_index in 1..19 loop
     perform public.report_video(
       md5('proxy-report-limit-' || report_index::text)::uuid,
@@ -336,19 +328,24 @@ $$;
 
 reset role;
 
-do $$
+do $
 declare
   report_count integer;
+  report_details text;
 begin
-  select count(*) into report_count from public.video_reports
+  select count(*), max(details) into report_count, report_details
+  from public.video_reports
   where reporter_id='00000000-0000-0000-0000-000000000001'
     and video_id='10000000-0000-0000-0000-000000000003'
     and status='pending';
   if report_count <> 1 then
     raise exception 'Expected one private pending report row';
   end if;
+  if report_details <> 'A concise report detail' then
+    raise exception 'The private report RPC must persist optional details';
+  end if;
 end;
-$$;
+$;
 
 set role authenticated;
 do $$
