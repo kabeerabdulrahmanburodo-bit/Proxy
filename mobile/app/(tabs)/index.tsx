@@ -198,6 +198,8 @@ export default function Feed() {
   const feedOffsetRef = useRef(0);
   const feedRequestVersionRef = useRef(0);
   const [reportingPost, setReportingPost] = useState<VideoPost | null>(null);
+  const [reportReason, setReportReason] = useState<VideoReportReason | null>(null);
+  const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
   const [likingIds, setLikingIds] = useState<string[]>([]);
   const likingIdsRef = useRef(new Set<string>());
@@ -430,7 +432,11 @@ export default function Feed() {
 
   function openVideoOptions(post: VideoPost) {
     Alert.alert('Video options', '@' + (post.profiles?.username ?? 'creator'), [
-      { text: 'Report video', onPress: () => setReportingPost(post) },
+      { text: 'Report video', onPress: () => {
+        setReportReason(null);
+        setReportDetails('');
+        setReportingPost(post);
+      } },
       { text: 'Block creator', style: 'destructive', onPress: () => confirmBlock(post) },
       { text: 'Cancel', style: 'cancel' },
     ]);
@@ -463,12 +469,14 @@ export default function Feed() {
     );
   }
 
-  async function submitVideoReport(reason: VideoReportReason) {
-    if (!reportingPost || reportBusy) return;
+  async function submitVideoReport() {
+    if (!reportingPost || !reportReason || reportBusy) return;
     setReportBusy(true);
     try {
-      await reportVideo(reportingPost.id, reason);
+      await reportVideo(reportingPost.id, reportReason, reportDetails.trim() || undefined);
       setReportingPost(null);
+      setReportReason(null);
+      setReportDetails('');
       Alert.alert('Report received', 'Thanks for helping keep PROXY safe. This report is private.');
     } catch (error) {
       Alert.alert('Report video', error instanceof Error ? error.message : 'Could not submit this report.');
@@ -542,7 +550,12 @@ export default function Feed() {
         transparent
         animationType="fade"
         visible={reportingPost !== null}
-        onRequestClose={() => { if (!reportBusy) setReportingPost(null); }}
+        onRequestClose={() => {
+          if (reportBusy) return;
+          setReportingPost(null);
+          setReportReason(null);
+          setReportDetails('');
+        }}
       >
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: 22 }}>
           <View style={{ backgroundColor: '#18181b', borderRadius: 20, padding: 20, borderWidth: 1, borderColor: '#3f3f46' }}>
@@ -550,19 +563,52 @@ export default function Feed() {
             <Text style={{ color: muted, fontSize: 12, lineHeight: 18, marginTop: 6, marginBottom: 12 }}>
               Choose the reason that best describes the issue. Reports are private.
             </Text>
-            {reportReasons.map(reason => (
-              <Pressable
-                key={reason.value}
-                disabled={reportBusy}
-                onPress={() => void submitVideoReport(reason.value)}
-                style={{ paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#303036', opacity: reportBusy ? 0.55 : 1 }}
-              >
-                <Text style={{ color: white, fontSize: 13, fontWeight: '700' }}>{reason.label}</Text>
-              </Pressable>
-            ))}
+            {reportReasons.map(reason => {
+              const selected = reportReason === reason.value;
+              return (
+                <Pressable
+                  key={reason.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected, disabled: reportBusy }}
+                  disabled={reportBusy}
+                  onPress={() => setReportReason(reason.value)}
+                  style={{ paddingVertical: 12, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: '#303036', backgroundColor: selected ? '#302844' : 'transparent', opacity: reportBusy ? 0.55 : 1 }}
+                >
+                  <Text style={{ color: selected ? purple : white, fontSize: 13, fontWeight: selected ? '900' : '700' }}>{reason.label}</Text>
+                </Pressable>
+              );
+            })}
+            {reportReason ? (
+              <>
+                <TextInput
+                  value={reportDetails}
+                  onChangeText={setReportDetails}
+                  editable={!reportBusy}
+                  maxLength={500}
+                  multiline
+                  placeholder="Add details (optional)…"
+                  placeholderTextColor="#71717a"
+                  accessibilityLabel="Optional report details"
+                  style={{ color: white, minHeight: 84, maxHeight: 140, textAlignVertical: 'top', borderRadius: 12, borderWidth: 1, borderColor: '#3f3f46', padding: 12, marginTop: 14, fontSize: 12 }}
+                />
+                <Text style={{ color: muted, textAlign: 'right', fontSize: 10, marginTop: 5 }}>{reportDetails.length}/500</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={reportBusy}
+                  onPress={() => void submitVideoReport()}
+                  style={{ backgroundColor: purple, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 12, opacity: reportBusy ? 0.55 : 1 }}
+                >
+                  <Text style={{ color: '#181024', fontWeight: '900' }}>{reportBusy ? 'SUBMITTING…' : 'SUBMIT PRIVATE REPORT'}</Text>
+                </Pressable>
+              </>
+            ) : null}
             <Pressable
               disabled={reportBusy}
-              onPress={() => setReportingPost(null)}
+              onPress={() => {
+                setReportingPost(null);
+                setReportReason(null);
+                setReportDetails('');
+              }}
               style={{ alignItems: 'center', paddingTop: 16 }}
             >
               <Text style={{ color: purple, fontWeight: '900' }}>{reportBusy ? 'SUBMITTING…' : 'CANCEL'}</Text>

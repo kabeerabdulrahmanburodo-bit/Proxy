@@ -144,6 +144,7 @@ do $$
 declare
   report_one uuid;
   report_two uuid;
+  stored_report_details text;
   report_index integer;
   feed_ids uuid[];
   row_count integer;
@@ -275,6 +276,13 @@ begin
   );
   if report_one <> report_two then
     raise exception 'A repeated report must be idempotent per viewer/video';
+  end if;
+
+  select details into stored_report_details
+  from public.video_reports
+  where id = report_one;
+  if stored_report_details <> 'A concise report detail' then
+    raise exception 'The private report RPC must persist the optional reporter details';
   end if;
 
   for report_index in 1..19 loop
