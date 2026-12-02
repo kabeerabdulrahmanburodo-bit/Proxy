@@ -328,7 +328,7 @@ $$;
 
 reset role;
 
-do $
+do $$
 declare
   report_count integer;
   report_details text;
@@ -345,7 +345,7 @@ begin
     raise exception 'The private report RPC must persist optional details';
   end if;
 end;
-$;
+$$;
 
 set role authenticated;
 do $$
