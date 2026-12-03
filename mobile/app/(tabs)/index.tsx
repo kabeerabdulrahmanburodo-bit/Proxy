@@ -36,6 +36,11 @@ function VideoCard({
   const [playbackReady, setPlaybackReady] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [playbackAttempt, setPlaybackAttempt] = useState(0);
+  const [muted, setMuted] = useState(true);
+
+  useEffect(() => {
+    player.muted = muted;
+  }, [muted, player]);
 
   // Player state changes are asynchronous. Do not hide the loading state just
   // because a signed URL was assigned; wait until expo-video can actually play.
@@ -145,6 +150,16 @@ function VideoCard({
       <View pointerEvents="none" style={{ position: 'absolute', top: 16, left: 16, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 }}>
         <Text style={{ color: white, fontSize: 11, fontWeight: '800' }}>PROXY VIDEO</Text>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={muted ? 'Unmute video' : 'Mute video'}
+        accessibilityState={{ selected: !muted }}
+        onPress={() => setMuted(value => !value)}
+        hitSlop={10}
+        style={{ position: 'absolute', left: 16, bottom: 30, minWidth: 46, height: 42, paddingHorizontal: 12, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.62)', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Text style={{ color: white, fontSize: 12, fontWeight: '900' }}>{muted ? 'UNMUTE' : 'MUTE'}</Text>
+      </Pressable>
       <View style={{ position: 'absolute', right: 14, bottom: 104, alignItems: 'center' }}>
         <Pressable
           accessibilityRole="button"
