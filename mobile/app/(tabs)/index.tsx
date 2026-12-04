@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Dimensions, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useRouter } from 'expo-router';
 import { addVideoComment, blockUser, deleteVideoComment, getVideoComments, getVideoFeed, getVideoPlaybackUrl, recordVideoView, reportVideo, setVideoLike, subscribeToVideoComments, VIDEO_FEED_MAX_OFFSET, VIDEO_FEED_PAGE_SIZE } from '../../lib/social';
@@ -96,7 +96,14 @@ function VideoCard({
   useEffect(() => {
     if (!active) return;
     let watched = 0;
+    let foreground = AppState.currentState === 'active';
     let lastSample = Date.now();
+    const appStateSubscription = AppState.addEventListener('change', state => {
+      // Do not attribute time spent backgrounded (or time while the OS suspends
+      // JavaScript) to a video view. Reset the clock on every transition.
+      foreground = state === 'active';
+      lastSample = Date.now();
+    });
     const completionSubscription = player.addListener('playToEnd', () => {
       // The player loops, so use the native end event instead of guessing from
       // currentTime inside a five-second polling window.
@@ -108,7 +115,7 @@ function VideoCard({
       const now = Date.now();
       const elapsed = Math.min((now - lastSample) / 1000, 6);
       lastSample = now;
-      if (player.playing) watched += elapsed;
+      if (foreground && player.playing) watched += elapsed;
       if (watched >= 5) {
         const batch = Math.floor(watched);
         watched -= batch;
@@ -117,6 +124,7 @@ function VideoCard({
     }, 5000);
     return () => {
       clearInterval(timer);
+      appStateSubscription.remove();
       completionSubscription.remove();
       if (watched > 0) void recordVideoView(post.id, watched, false);
     };
