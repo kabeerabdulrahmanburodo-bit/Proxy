@@ -103,6 +103,14 @@ function VideoCard({
       // JavaScript) to a video view. Reset the clock on every transition.
       foreground = state === 'active';
       lastSample = Date.now();
+      // Explicitly stop native playback when the app leaves the foreground.
+      // Resume only this still-active card after returning; the feed's viewability
+      // handler remains responsible for switching players when the user scrolls.
+      if (!foreground) {
+        player.pause();
+      } else if (player.status === 'readyToPlay') {
+        player.play();
+      }
     });
     const completionSubscription = player.addListener('playToEnd', () => {
       // The player loops, so use the native end event instead of guessing from
