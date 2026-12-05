@@ -1,0 +1,11 @@
+[functions.send-push-notification]
+verify_jwt = false
+
+[functions.cleanup-expired-snaps]
+verify_jwt = false
+
+[functions.process-push-receipts]
+verify_jwt = false
+
+[functions.moderate-videos]
+verify_jwt = false
