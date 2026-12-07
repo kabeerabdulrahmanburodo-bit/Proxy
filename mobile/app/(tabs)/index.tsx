@@ -574,7 +574,7 @@ export default function Feed() {
               <Text style={{ color: '#181024', fontWeight: '900' }}>UPLOAD A VIDEO</Text>
             </Pressable>
           </View>}
-          renderItem={({ item }) => <VideoCard post={item} active={activeId === item.id} onOptions={() => openVideoOptions(item)} onLike={() => void toggleVideoLike(item)} onComments={() => void openComments(item)} likeBusy={likingIds.includes(item.id)} />}
+          renderItem={({ item }) => <VideoCard post={item} active={activeId === item.id && commentsPost === null && reportingPost === null} onOptions={() => openVideoOptions(item)} onLike={() => void toggleVideoLike(item)} onComments={() => void openComments(item)} likeBusy={likingIds.includes(item.id)} />}
         />
       }
       <Modal
