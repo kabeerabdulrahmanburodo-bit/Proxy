@@ -241,3 +241,18 @@ The Edge Function uses only server-provided `SUPABASE_URL`, `SUPABASE_ANON_KEY` 
 1. Add native OS-managed background uploads and abandoned TUS/local-file cleanup.
 2. Add video transcoding, thumbnails and CDN delivery.
 3. Implement WebRTC calls with an Expo development build.
+
+
+## Expo EAS build bootstrap
+
+The repository now includes `eas.json` with internal development/preview APK profiles and a production profile. This is build-profile configuration only; it does not link the app to an EAS project or claim native background-upload support.
+
+Before the first cloud build:
+
+1. From `mobile/`, run `npx eas-cli@latest login` with the project owner's Expo account.
+2. Run `npx eas-cli@latest init` and select/create the PROXY EAS project. This writes the generated `extra.eas.projectId` into `app.json`; commit that non-secret project identifier.
+3. Confirm the iOS bundle identifier and Android application ID are owned by the project. Configure Apple/Google signing through EAS credentials; do not commit signing files or credentials.
+4. Run `npx eas-cli@latest build --profile preview --platform all` to validate cloud build provisioning.
+5. For native module iteration, install the SDK-compatible `expo-dev-client` with `npx expo install expo-dev-client`, add `developmentClient: true` to the development profile, then build and test a development client on physical iOS/Android devices.
+
+The current `development` profile intentionally remains an internal installable build, not an Expo development-client profile, until the dependency is installed and verified. No EAS project ID or signing credentials are available in this repository, so cloud builds cannot be started from CI yet.
