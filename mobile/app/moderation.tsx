@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, FlatList, Modal, Pressable, RefreshControl, Text, View,
+  ActivityIndicator, Alert, FlatList, Modal, Pressable, RefreshControl, Text, TextInput, View,
 } from "react-native";
 import { router } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -50,6 +50,8 @@ export default function ModerationScreen() {
   const [queueError, setQueueError] = useState("");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ uri: string; title: string } | null>(null);
+  const [pendingResolution, setPendingResolution] = useState<{ item: ModerationQueueItem; decision: ModerationDecision } | null>(null);
+  const [moderationNote, setModerationNote] = useState("");
   const loadingRef = useRef(false);
 
   const loadPage = useCallback(async (start: number, mode: "initial" | "refresh" | "more") => {
@@ -97,28 +99,15 @@ export default function ModerationScreen() {
   }, [loadPage]);
 
   function confirmResolution(item: ModerationQueueItem, decision: ModerationDecision) {
-    const removing = decision === "remove";
-    Alert.alert(
-      removing ? "Remove video from feed?" : "Dismiss this report?",
-      removing
-        ? "The video will be changed to Private. Its Storage object will not be deleted, and the creator will retain owner access."
-        : "The report will be marked dismissed. The video's current visibility will remain unchanged.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: removing ? "Remove from feed" : "Dismiss report",
-          style: removing ? "destructive" : "default",
-          onPress: () => { void resolve(item, decision); },
-        },
-      ],
-    );
+    setModerationNote("");
+    setPendingResolution({ item, decision });
   }
 
-  async function resolve(item: ModerationQueueItem, decision: ModerationDecision) {
+  async function resolve(item: ModerationQueueItem, decision: ModerationDecision, note?: string) {
     if (resolvingId) return;
     setResolvingId(item.id);
     try {
-      await resolveVideoReport(item.id, decision);
+      await resolveVideoReport(item.id, decision, note);
       setItems(current => current.filter(row => row.id !== item.id));
     } catch (error) {
       Alert.alert(
@@ -245,6 +234,65 @@ export default function ModerationScreen() {
         <Text style={{ color: "#fda4af", fontSize: 11, textAlign: "center", paddingHorizontal: 18, paddingBottom: 8 }}>{queueError}</Text>
       ) : null}
       {preview ? <VideoPreview uri={preview.uri} onClose={() => setPreview(null)} /> : null}
+      <Modal
+        visible={pendingResolution !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPendingResolution(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.78)", justifyContent: "center", padding: 22 }}>
+          <View style={{ backgroundColor: panel, borderRadius: 18, borderWidth: 1, borderColor: "#52525b", padding: 18 }}>
+            <Text style={{ color: white, fontSize: 17, fontWeight: "900" }}>
+              {pendingResolution?.decision === "remove" ? "Remove video from feed?" : "Dismiss this report?"}
+            </Text>
+            <Text style={{ color: muted, fontSize: 12, lineHeight: 18, marginTop: 8 }}>
+              {pendingResolution?.decision === "remove"
+                ? "The video will become Private. Its Storage object will not be deleted, and the creator retains owner access."
+                : "The report will be dismissed without changing the video's visibility."}
+            </Text>
+            <Text style={{ color: white, fontSize: 11, fontWeight: "900", marginTop: 16, marginBottom: 7 }}>
+              MODERATION NOTE (OPTIONAL)
+            </Text>
+            <TextInput
+              value={moderationNote}
+              onChangeText={value => setModerationNote(value.slice(0, 500))}
+              placeholder="Record the reason for this decision…"
+              placeholderTextColor={muted}
+              multiline
+              maxLength={500}
+              accessibilityLabel="Optional moderation note"
+              style={{ minHeight: 92, maxHeight: 150, color: white, backgroundColor: "#27272a", borderRadius: 10, padding: 12, textAlignVertical: "top", fontSize: 13 }}
+            />
+            <Text style={{ color: muted, fontSize: 10, textAlign: "right", marginTop: 5 }}>
+              {moderationNote.length}/500
+            </Text>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPendingResolution(null)}
+                style={{ flex: 1, borderWidth: 1, borderColor: "#52525b", borderRadius: 10, padding: 13, alignItems: "center" }}
+              >
+                <Text style={{ color: white, fontWeight: "900", fontSize: 11 }}>CANCEL</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={resolvingId !== null || pendingResolution === null}
+                onPress={() => {
+                  const pending = pendingResolution;
+                  if (!pending || resolvingId !== null) return;
+                  setPendingResolution(null);
+                  void resolve(pending.item, pending.decision, moderationNote.trim() || undefined);
+                }}
+                style={{ flex: 1, backgroundColor: pendingResolution?.decision === "remove" ? "#7f1d1d" : "#302844", borderRadius: 10, padding: 13, alignItems: "center", opacity: resolvingId !== null ? 0.5 : 1 }}
+              >
+                <Text style={{ color: white, fontWeight: "900", fontSize: 11 }}>
+                  {pendingResolution?.decision === "remove" ? "CONFIRM REMOVAL" : "CONFIRM DISMISSAL"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
