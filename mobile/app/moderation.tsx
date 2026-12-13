@@ -103,17 +103,19 @@ export default function ModerationScreen() {
     setPendingResolution({ item, decision });
   }
 
-  async function resolve(item: ModerationQueueItem, decision: ModerationDecision, note?: string) {
-    if (resolvingId) return;
+  async function resolve(item: ModerationQueueItem, decision: ModerationDecision, note?: string): Promise<boolean> {
+    if (resolvingId) return false;
     setResolvingId(item.id);
     try {
       await resolveVideoReport(item.id, decision, note);
       setItems(current => current.filter(row => row.id !== item.id));
+      return true;
     } catch (error) {
       Alert.alert(
         "Moderation action",
         error instanceof Error ? error.message : "The report could not be resolved. Refresh the queue and try again.",
       );
+      return false;
     } finally {
       setResolvingId(null);
     }
@@ -238,7 +240,7 @@ export default function ModerationScreen() {
         visible={pendingResolution !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setPendingResolution(null)}
+        onRequestClose={() => { if (resolvingId === null) setPendingResolution(null); }}
       >
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.78)", justifyContent: "center", padding: 22 }}>
           <View style={{ backgroundColor: panel, borderRadius: 18, borderWidth: 1, borderColor: "#52525b", padding: 18 }}>
@@ -269,8 +271,9 @@ export default function ModerationScreen() {
             <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
               <Pressable
                 accessibilityRole="button"
+                disabled={resolvingId !== null}
                 onPress={() => setPendingResolution(null)}
-                style={{ flex: 1, borderWidth: 1, borderColor: "#52525b", borderRadius: 10, padding: 13, alignItems: "center" }}
+                style={{ flex: 1, borderWidth: 1, borderColor: "#52525b", borderRadius: 10, padding: 13, alignItems: "center", opacity: resolvingId !== null ? 0.5 : 1 }}
               >
                 <Text style={{ color: white, fontWeight: "900", fontSize: 11 }}>CANCEL</Text>
               </Pressable>
@@ -280,13 +283,17 @@ export default function ModerationScreen() {
                 onPress={() => {
                   const pending = pendingResolution;
                   if (!pending || resolvingId !== null) return;
-                  setPendingResolution(null);
-                  void resolve(pending.item, pending.decision, moderationNote.trim() || undefined);
+                  void resolve(pending.item, pending.decision, moderationNote.trim() || undefined).then(succeeded => {
+                    if (succeeded) {
+                      setPendingResolution(null);
+                      setModerationNote("");
+                    }
+                  });
                 }}
                 style={{ flex: 1, backgroundColor: pendingResolution?.decision === "remove" ? "#7f1d1d" : "#302844", borderRadius: 10, padding: 13, alignItems: "center", opacity: resolvingId !== null ? 0.5 : 1 }}
               >
                 <Text style={{ color: white, fontWeight: "900", fontSize: 11 }}>
-                  {pendingResolution?.decision === "remove" ? "CONFIRM REMOVAL" : "CONFIRM DISMISSAL"}
+                  {resolvingId !== null ? "SAVING…" : pendingResolution?.decision === "remove" ? "CONFIRM REMOVAL" : "CONFIRM DISMISSAL"}
                 </Text>
               </Pressable>
             </View>
