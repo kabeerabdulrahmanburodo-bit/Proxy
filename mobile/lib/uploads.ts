@@ -609,9 +609,25 @@ export async function resumeMediaUpload(
     try {
       return await completeJob(job);
     } catch (error) {
-      const { error: cleanupError } = await supabase.storage.from(job.bucket).remove([job.objectPath]);
-      if (!cleanupError) await clearTusEntries(job.id);
-      else console.warn('Could not clean up an uploaded object after database finalization failed:', cleanupError.message);
+      // A database insert can commit even when its response is lost. Before deleting
+      // the uploaded object, re-check the idempotency key (owner + object path). If the
+      // row exists, preserve its media so a later retry can finish local queue cleanup.
+      // If the check itself fails, fail closed and leave the object for safe recovery.
+      let finalized = false;
+      try {
+        finalized = await hasFinalizedRecord(job);
+      } catch (checkError) {
+        console.warn('Could not verify media finalization; preserving the uploaded object for recovery:', checkError);
+        throw error;
+      }
+
+      if (finalized) {
+        console.warn('Media row already exists; preserving its Storage object for retry cleanup.');
+      } else {
+        const { error: cleanupError } = await supabase.storage.from(job.bucket).remove([job.objectPath]);
+        if (!cleanupError) await clearTusEntries(job.id);
+        else console.warn('Could not clean up an uploaded object after database finalization failed:', cleanupError.message);
+      }
       throw error;
     }
   } catch (error) {
