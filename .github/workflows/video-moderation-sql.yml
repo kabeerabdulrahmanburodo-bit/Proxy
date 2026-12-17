@@ -1,0 +1,49 @@
+name: Video moderation workflow SQL test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - 'mobile/supabase/migrations/0014_video_safety_controls.sql'
+      - 'mobile/supabase/tests/0014_video_safety_controls.sql'
+      - 'mobile/supabase/migrations/0021_video_moderation_workflow.sql'
+      - 'mobile/supabase/tests/0021_video_moderation_workflow.sql'
+      - '.github/workflows/video-moderation-sql.yml'
+  push:
+    branches:
+      - feature/proxy-social-mobile
+    paths:
+      - 'mobile/supabase/migrations/0014_video_safety_controls.sql'
+      - 'mobile/supabase/tests/0014_video_safety_controls.sql'
+      - 'mobile/supabase/migrations/0021_video_moderation_workflow.sql'
+      - 'mobile/supabase/tests/0021_video_moderation_workflow.sql'
+      - '.github/workflows/video-moderation-sql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  moderation-migration-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: proxy_moderation_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d proxy_moderation_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply video safety and moderation fixtures
+        env:
+          PGPASSWORD: postgres
+        run: psql "postgresql://postgres@localhost:5432/proxy_moderation_test" -f mobile/supabase/tests/0021_video_moderation_workflow.sql
